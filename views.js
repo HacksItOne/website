@@ -1,9 +1,9 @@
 'use strict';
-const SITE = (process.env.SITE_URL || 'https://www.hacksitone.com').replace(/\/$/, '');
+const SITE = (process.env.SITE_URL || 'https://hacksitone.in').replace(/\/$/, '');
 const esc = (s) => {
   if (s == null) return '';
   s = String(s);
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  return s.replace(/&/g, '&').replace(/</g, '<').replace(/>/g, '>').replace(/"/g, '"').replace(/'/g, ''');
 };
 
 const TEAM = [['Vibhu Yadav', 'Founder and CEO'], ['Chirag Solanki', 'Co-founder and CTO'], ['Tanmay Jha', 'Co-founder and CIO'], ['Harshit Goswami', 'Co-founder and COO'], ['Prem Singh', 'Vice President of Marketing'], ['Dushyant Nagal', 'Content & PR Manager']];
@@ -11,12 +11,12 @@ const TEAM = [['Vibhu Yadav', 'Founder and CEO'], ['Chirag Solanki', 'Co-founder
 const NAV = [['/', 'Home'], ['/about', 'About Us'], ['/services', 'Services'], ['/upcoming-products', 'Upcoming Products'], ['/news', 'News'], ['/careers', 'Careers']];
 
 const PAGES = {
-  '/': { title: 'Hacksitone | Cybersecurity, Innovation & Defense', desc: 'Hacksitone secures what matters: penetration testing, managed detection, secure code review and incident response for modern organizations.', pri: '1.0' },
+  '/': { title: 'Hacksitone | Cybersecurity Services, Penetration Testing & Defense', desc: 'Hacksitone secures what matters: penetration testing, managed detection and response, secure code review, and incident response for modern organizations.', pri: '1.0' },
   '/about': { title: 'About Us and Founding Team | Hacksitone Cybersecurity', desc: 'Meet the Hacksitone founding team: Vibhu Yadav, Chirag Solanki, Tanmay Jha, Harshit Goswami, Prem Singh and Dushyant Nagal, building defense-first cybersecurity.', pri: '0.8' },
-  '/services': { title: 'Cybersecurity Services | Hacksitone', desc: 'Penetration testing, managed detection and response, secure code review, incident response, cloud security and compliance support from Hacksitone.', pri: '0.9' },
-  '/upcoming-products': { title: 'Upcoming Products: StealthPhisher and Crypt_dir Pro | Hacksitone', desc: 'Upcoming Hacksione products: StealthPhisher, a hybrid deep learning and GenAI defense against phishing, and Crypt_dir Pro, a drive encryption tool with a GUI.', pri: '0.7' },
-  '/news': { title: 'Cybersecurity News | Hacksitone', desc: 'Latest cybersecurity news, threat intelligence, and security research from across the industry.', pri: '0.7' },
-  '/careers': { title: 'Careers | Join Hacksitone', desc: 'Build defensive security at Hacksitone. See open roles in security engineering, research and operations.', pri: '0.7' },
+  '/services': { title: 'Cybersecurity Services & Penetration Testing | Hacksitone', desc: 'Penetration testing, managed detection and response, secure code review, incident response, cloud security and compliance support from Hacksitone.', pri: '0.9' },
+  '/upcoming-products': { title: 'Upcoming Products: StealthPhisher and Crypt_dir Pro | Hacksitone', desc: 'Upcoming Hacksitone products: StealthPhisher, a hybrid deep learning and GenAI defense against phishing, and Crypt_dir Pro, a drive encryption tool with a GUI.', pri: '0.8' },
+  '/news': { title: 'Cybersecurity News & Threat Intelligence | Hacksitone', desc: 'Latest cybersecurity news, threat intelligence, and security research curated by Hacksitone.', pri: '0.7' },
+  '/careers': { title: 'Careers in Cybersecurity | Join Hacksitone', desc: 'Build defensive security at Hacksitone. See open roles in security engineering, penetration testing, SOC operations, and research.', pri: '0.7' },
 };
 
 function layout({ path, title, desc, body, user, csrf, noindex }) {
@@ -27,7 +27,17 @@ function layout({ path, title, desc, body, user, csrf, noindex }) {
   const acct = user
     ? `<a href="/dashboard">${esc(user)}</a><form method="post" action="/logout"><input type="hidden" name="_csrf" value="${esc(csrf)}"><button class="link">Log out</button></form>`
     : '<a href="/login">Log in</a><a class="btn sm" href="/register">Register</a>';
-  const ld = { '@context': 'https://schema.org', '@type': 'Organization', name: 'Hacksitone', url: SITE, logo: SITE + '/img/logo.png?v=3', slogan: 'Securing what matters.', founder: TEAM.map(([name, jobTitle]) => ({ '@type': 'Person', name, jobTitle })) };
+  const ld = {
+    '@context': 'https://schema.org',
+    '@type': 'Organization',
+    name: 'Hacksitone',
+    url: SITE,
+    logo: SITE + '/img/logo.png?v=3',
+    slogan: 'Securing what matters.',
+    areaServed: 'IN',
+    knowsAbout: ['Cybersecurity', 'Penetration Testing', 'Managed Detection and Response', 'Phishing Detection', 'Incident Response', 'Cloud Security'],
+    founder: TEAM.map(([name, jobTitle]) => ({ '@type': 'Person', name, jobTitle }))
+  };
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -40,16 +50,19 @@ ${noindex ? '' : `<link rel="canonical" href="${url}">`}
 <meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(desc)}">
 <meta property="og:url" content="${url}"><meta property="og:image" content="${SITE}/img/banner.jpg?v=3">
 <meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="${esc(title)}">
+<meta name="twitter:description" content="${esc(desc)}">
+<meta name="twitter:image" content="${SITE}/img/banner.jpg?v=3">
 <link rel="icon" href="/img/favicon.png?v=3" type="image/png">
 <link rel="stylesheet" href="/css/style.css?v=3">
 <script type="application/ld+json">${JSON.stringify(ld).replace(/</g, '\\u003c')}</script>
 </head><body>
 <a class="skip" href="#main">Skip to content</a>
-<header class="top"><a class="brand" href="/" aria-label="Hacksitone home"><img src="/img/mark.png?v=3" alt="" width="44" height="44"><span>Hacksitone</span></a>
+<header class="top"><a class="brand" href="/" aria-label="Hacksitone home"><img src="/img/mark.png?v=3" alt="Hacksitone mark" width="44" height="44"><span>Hacksitone</span></a>
 <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="site-nav"><span class="menu-icon" aria-hidden="true"></span><span class="menu-label">Menu</span></button>
 <nav id="site-nav" aria-label="Primary">${nav}</nav><div class="acct">${acct}</div></header>
 <main id="main">${body}</main>
-<footer><img src="/img/logo.png?v=3" alt="Hacksitone" width="150" height="110"><p>Cybersecurity. Innovation. Defense.<br>&copy; ${new Date().getFullYear()} Hacksitone. All rights reserved.</p>
+<footer><img src="/img/logo.png?v=3" alt="Hacksitone" width="150" height="110"><p>Cybersecurity. Innovation. Defense.<br>© ${new Date().getFullYear()} Hacksitone. All rights reserved.</p>
 <p>${NAV.map(([h, t]) => `<a href="${h}">${t}</a>`).join(' ')}</p></footer>
 <script src="/js/app.js?v=1" defer></script></body></html>`;
 }
@@ -64,7 +77,7 @@ const services = [
 ];
 
 const body = {
-  '/': () => `<section class="hero" aria-labelledby="hero-title"><div class="hero-art" role="img" aria-label="Abstract network of secure connections"><div class="hero-grid"></div><div class="orbit orbit-a"></div><div class="orbit orbit-b"></div><span class="signal signal-a"></span><span class="signal signal-b"></span><span class="signal signal-c"></span><div class="hero-copy"><p class="eyebrow"><span class="pulse"></span> INDEPENDENT CYBER DEFENSE</p><h1 id="hero-title">The edge belongs to those who <span>see clearly.</span></h1><p class="lead">Find the gaps. Strengthen the systems. Stay ready for what comes next.</p><div class="hero-actions"><a class="btn" href="/services">Explore our services <span aria-hidden="true">↗</span></a><a class="text-link" href="/about">Meet the team <span aria-hidden="true">→</span></a></div></div><div class="hero-stamp" aria-hidden="true"><span>H</span><small>DEFENSE<br>IN DEPTH</small></div></div></section>
+  '/': () => `<section class="hero" aria-labelledby="hero-title"><div class="hero-art" role="img" aria-label="Abstract network of secure connections"><div class="hero-grid"></div><div class="orbit orbit-a"></div><div class="orbit orbit-b"></div><span class="signal signal-a"></span><span class="signal signal-b"></span><span class="signal signal-c"></span><div class="hero-copy"><p class="eyebrow"><span class="pulse"></span> INDEPENDENT CYBER DEFENSE</p><h1 id="hero-title">Defense-first cybersecurity & <span>penetration testing.</span></h1><p class="lead">The edge belongs to those who see clearly. Find the gaps, strengthen your systems, and stay ready for what comes next.</p><div class="hero-actions"><a class="btn" href="/services">Explore our services <span aria-hidden="true">↗</span></a><a class="text-link" href="/about">Meet the team <span aria-hidden="true">→</span></a></div></div><div class="hero-stamp" aria-hidden="true"><span>H</span><small>DEFENSE<br>IN DEPTH</small></div></div></section>
 <section class="intro wrap"><p class="eyebrow">BUILT FOR THE REAL WORLD</p><h2>Clarity under pressure.<br><span>Confidence by design.</span></h2><p class="lead">Hacksitone helps organizations find weaknesses before attackers do, detect threats as they happen, and recover quickly when something goes wrong.</p></section>
 <section class="services-section wrap"><div class="section-head"><div><p class="eyebrow">CAPABILITIES</p><h2>Security that moves<br>with your business.</h2></div><a class="text-link" href="/services">All services <span aria-hidden="true">↗</span></a></div><div class="service-grid">${services.slice(0, 4).map(([t, d], i) => `<article class="service-card"><span class="card-index">0${i + 1}</span><span class="card-mark" aria-hidden="true">${['⌁', '◉', '⌘', '↗'][i]}</span><h3>${t}</h3><p>${d}</p><a href="/services" aria-label="Learn more about ${t}">Learn more <span aria-hidden="true">→</span></a></article>`).join('')}</div></section>
 <section class="closing wrap"><p class="eyebrow">READY WHEN YOU ARE</p><h2>Make your next move<br>your strongest one.</h2><a class="btn" href="/register">Start a conversation <span aria-hidden="true">↗</span></a></section>`,
