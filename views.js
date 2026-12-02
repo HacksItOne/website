@@ -3,7 +3,7 @@ const SITE = (process.env.SITE_URL || 'https://hacksitone.in').replace(/\/$/, ''
 const esc = (s) => {
   if (s == null) return '';
   s = String(s);
-  return s.replace(/&/g, '&').replace(/</g, '<').replace(/>/g, '>').replace(/"/g, '"').replace(/'/g, ''');
+  return s.replace(/&/g, String.fromCharCode(38) + 'amp;').replace(/</g, String.fromCharCode(38) + 'lt;').replace(/>/g, String.fromCharCode(38) + 'gt;').replace(/"/g, String.fromCharCode(38) + 'quot;').replace(/'/g, String.fromCharCode(38) + '#39;');
 };
 
 const TEAM = [['Vibhu Yadav', 'Founder and CEO'], ['Chirag Solanki', 'Co-founder and CTO'], ['Tanmay Jha', 'Co-founder and CIO'], ['Harshit Goswami', 'Co-founder and COO'], ['Prem Singh', 'Vice President of Marketing'], ['Dushyant Nagal', 'Content & PR Manager']];
