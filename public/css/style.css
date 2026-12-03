@@ -35,3 +35,13 @@ footer{background:var(--deep);border-top:1px solid var(--line);padding:40px clam
 
 .pw-toggle{justify-self:start;background:none;border:0;color:var(--teal);cursor:pointer;padding:4px 0;font:inherit;font-size:.9rem}.pw-toggle:hover{text-decoration:underline}
 .pre{white-space:pre-wrap}.inline-form{display:inline-grid;margin:0}.notfound{text-align:center;display:grid;justify-items:center}.notfound h1{max-width:none}.big404{font-size:clamp(5rem,18vw,10rem);font-weight:300;line-height:1;margin:0;color:var(--teal);letter-spacing:-.05em}.nf-actions{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin-top:24px}
+
+/* ===== additions: forms, consent, honeypot, legal pages, admin lists ===== */
+select{background:var(--deep);color:var(--ink);border:1px solid var(--line);padding:12px;font:inherit;width:100%}select:focus{border-color:var(--teal)}
+.hp{position:absolute!important;left:-9999px;top:auto;width:1px;height:1px;overflow:hidden}
+.check{display:flex;gap:.7rem;align-items:flex-start;margin-top:16px}.check input{width:auto;margin-top:.35rem;flex:none}.check span{color:var(--mute);font-size:.92rem}.check a{color:var(--teal)}
+.cf-turnstile{margin-top:12px}
+.legal{max-width:52rem}.legal h2,.h-sm{font-size:1.4rem;margin:2rem 0 .5rem}.legal p,.legal li{color:var(--ink);max-width:68ch}.legal ul{padding-left:1.2rem}.legal-date{color:var(--mute);font-size:.9rem}.legal code{color:var(--teal)}.legal a{color:var(--teal)}
+.mt-lg{margin-top:2rem}
+.jobs-list{display:grid;gap:16px;margin:1.5rem 0}.job-card{background:var(--panel);border:1px solid var(--line);padding:18px 20px}.job-card h2{font-size:1.2rem;margin:0 0 6px}.job-card p{margin:0 0 12px;color:var(--mute)}
+footer a:hover{color:var(--moon)}
