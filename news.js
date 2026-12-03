@@ -18,6 +18,7 @@ function fetchText(url, timeout = REQUEST_TIMEOUT, headers = {}) {
         ...headers
       }
     }, (res) => {
+      if (res.statusCode < 200 || res.statusCode >= 300) { res.resume(); return reject(new Error(`Source returned HTTP ${res.statusCode}`)); }
       let data = '';
       let size = 0;
       res.setEncoding('utf8');
@@ -130,16 +131,13 @@ const feeds = [
   { source: 'Schneier on Security', url: 'https://www.schneier.com/feed/atom/' }
 ];
 
-async function fetchCyberNews() {
-  if (newsCache && Date.now() - cacheTime < CACHE_DURATION) return newsCache;
+const REDDIT = process.env.NEWS_REDDIT === '1'; // Reddit often blocks cloud IPs and has API terms; opt in with NEWS_REDDIT=1
+let inflight = null;
 
+async function loadAll() {
   const sources = [
     ...feeds.map(feed => ({ name: feed.source, fetch: () => fetchFeed(feed) })),
-    { name: 'r/netsec', fetch: () => fetchReddit('netsec') },
-    { name: 'r/cybersecurity', fetch: () => fetchReddit('cybersecurity') },
-    { name: 'r/Malware', fetch: () => fetchReddit('Malware') },
-    { name: 'r/blueteamsec', fetch: () => fetchReddit('blueteamsec') },
-    { name: 'r/ReverseEngineering', fetch: () => fetchReddit('ReverseEngineering') },
+    ...(REDDIT ? ['netsec', 'cybersecurity', 'Malware', 'blueteamsec', 'ReverseEngineering'].map(r => ({ name: `r/${r}`, fetch: () => fetchReddit(r) })) : []),
     { name: 'GitHub Security Advisories', fetch: fetchGitHubAdvisories }
   ];
   const results = await Promise.allSettled(sources.map(source => source.fetch()));
@@ -148,20 +146,32 @@ async function fetchCyberNews() {
     console.warn(`Cyber news source ${sources[index].name} unavailable: ${result.reason.message}`);
     return [];
   });
-
   const seen = new Set();
-  const unique = articles.filter(article => {
+  return articles.filter(article => {
     const key = article.url.replace(/#.*$/, '').replace(/\/$/, '').toLowerCase();
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
   }).sort((a, b) => b.date - a.date).slice(0, 40);
-
-  if (unique.length) {
-    newsCache = unique;
-    cacheTime = Date.now();
-  }
-  return unique.length ? unique : (newsCache || []);
 }
 
-module.exports = { fetchCyberNews };
+// Only one refresh runs at a time, no matter how many visitors arrive.
+function refresh() {
+  if (!inflight) {
+    inflight = loadAll().then((list) => {
+      if (list.length) { newsCache = list; cacheTime = Date.now(); }
+      return newsCache || [];
+    }).catch(() => newsCache || []).finally(() => { inflight = null; });
+  }
+  return inflight;
+}
+
+// Fresh cache -> serve it. Stale cache -> serve it immediately and refresh in the background. No cache -> wait for the one shared refresh.
+async function fetchCyberNews() {
+  if (newsCache && Date.now() - cacheTime < CACHE_DURATION) return newsCache;
+  if (newsCache) { refresh(); return newsCache; }
+  return refresh();
+}
+const warmNews = () => { refresh(); };
+
+module.exports = { fetchCyberNews, warmNews };
