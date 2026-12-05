@@ -6,7 +6,7 @@ const esc = (s) => {
   return s.replace(/&/g, String.fromCharCode(38) + 'amp;').replace(/</g, String.fromCharCode(38) + 'lt;').replace(/>/g, String.fromCharCode(38) + 'gt;').replace(/"/g, String.fromCharCode(38) + 'quot;').replace(/'/g, String.fromCharCode(38) + '#39;');
 };
 
-const ASSET_V = '4'; // bump when css/js/img change: versioned URLs are cached for a year
+const ASSET_V = '5'; // bump when css/js/img change: versioned URLs are cached for a year
 const env = (k, d = '') => String(process.env[k] || d).trim();
 // Company identity shown in the footer, Privacy Policy and security.txt. Set these in Render -> Environment.
 const CO = {
@@ -17,15 +17,26 @@ const CO = {
 const TS_SITE = env('TURNSTILE_SITE_KEY') && env('TURNSTILE_SECRET') ? env('TURNSTILE_SITE_KEY') : '';
 const UPDATED = '2 December 2026';
 
-const TEAM = [['Vibhu Yadav', 'Founder and CEO'], ['Chirag Solanki', 'Co-founder and CTO'], ['Tanmay Jha', 'Co-founder and CIO'], ['Harshit Goswami', 'Co-founder and COO'], ['Prem Singh', 'Vice President of Marketing'], ['Dushyant Nagal', 'Content & PR Manager']];
+// [name, role, LinkedIn profile URL, X (Twitter) profile URL]
+// Paste the full https:// link between the quotes. An empty '' hides that icon. Example: 'https://www.linkedin.com/in/your-name'
+const TEAM = [
+  ['Vibhu Yadav', 'Founder and CEO', '', ''],
+  ['Chirag Solanki', 'Co-founder and CTO', '', ''],
+  ['Tanmay Jha', 'Co-founder and CIO', '', ''],
+  ['Harshit Goswami', 'Co-founder and COO', '', ''],
+];
+// Only real https links on the expected domains are rendered (a typo can never create a broken or unsafe link).
+const socialUrl = (u, hosts) => { try { const x = new URL(String(u || '')); return x.protocol === 'https:' && hosts.some((h) => x.hostname === h || x.hostname.endsWith('.' + h)) ? x.href : ''; } catch { return ''; } };
+const teamLinks = ([, , li, x]) => [socialUrl(li, ['linkedin.com']), socialUrl(x, ['x.com', 'twitter.com'])];
 
-const NAV = [['/', 'Home'], ['/about', 'About Us'], ['/services', 'Services'], ['/upcoming-products', 'Upcoming Products'], ['/news', 'News'], ['/careers', 'Careers'], ['/contact', 'Contact']];
+const NAV = [['/', 'Home'], ['/about', 'About Us'], ['/services', 'Services'], ['/upcoming-products', 'Upcoming Products'], ['/events', 'Events'], ['/news', 'News'], ['/careers', 'Careers'], ['/contact', 'Contact']];
 
 const PAGES = {
   '/': { title: 'Hacksitone | Cybersecurity Services, Penetration Testing & Defense', desc: 'Hacksitone secures what matters: penetration testing, managed detection and response, secure code review, and incident response for modern organizations.', pri: '1.0' },
-  '/about': { title: 'About Us and Founding Team | Hacksitone Cybersecurity', desc: 'Meet the Hacksitone founding team: Vibhu Yadav, Chirag Solanki, Tanmay Jha, Harshit Goswami, Prem Singh and Dushyant Nagal, building defense-first cybersecurity.', pri: '0.8' },
+  '/about': { title: 'About Us and Founding Team | Hacksitone Cybersecurity', desc: 'Meet the Hacksitone founding team: Vibhu Yadav, Chirag Solanki, Tanmay Jha and Harshit Goswami, building defense-first cybersecurity.', pri: '0.8' },
   '/services': { title: 'Cybersecurity Services & Penetration Testing | Hacksitone', desc: 'Penetration testing, managed detection and response, secure code review, incident response, cloud security and compliance support from Hacksitone.', pri: '0.9' },
   '/upcoming-products': { title: 'Upcoming Products: StealthPhisher and Crypt_dir Pro | Hacksitone', desc: 'Upcoming Hacksitone products: StealthPhisher, a hybrid deep learning and GenAI defense against phishing, and Crypt_dir Pro, a drive encryption tool with a GUI.', pri: '0.8' },
+  '/events': { title: 'Sponsored Events & Community | Hacksitone', desc: 'Events, hackathons and communities Hacksitone has recently sponsored and supported.', pri: '0.7' },
   '/news': { title: 'Cybersecurity News & Threat Intelligence | Hacksitone', desc: 'Latest cybersecurity news, threat intelligence, and security research curated by Hacksitone.', pri: '0.7', noindex: true },
   '/careers': { title: 'Careers in Cybersecurity | Join Hacksitone', desc: 'Build defensive security at Hacksitone. See open roles in security engineering, penetration testing, SOC operations, and research.', pri: '0.7' },
   '/contact': { title: 'Contact Hacksitone | Request a Security Assessment', desc: 'Talk to Hacksitone about penetration testing, managed detection and response, incident response or compliance support. Request a quote.', pri: '0.8' },
@@ -52,7 +63,7 @@ function layout({ path, title, desc, body, user, csrf, noindex }) {
     areaServed: 'IN',
     ...(CO.email ? { email: CO.email } : {}), ...(CO.phone ? { telephone: CO.phone } : {}),
     knowsAbout: ['Cybersecurity', 'Penetration Testing', 'Managed Detection and Response', 'Phishing Detection', 'Incident Response', 'Cloud Security'],
-    founder: TEAM.map(([name, jobTitle]) => ({ '@type': 'Person', name, jobTitle }))
+    founder: TEAM.map((m) => ({ '@type': 'Person', name: m[0], jobTitle: m[1], ...(teamLinks(m).filter(Boolean).length ? { sameAs: teamLinks(m).filter(Boolean) } : {}) }))
   };
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
@@ -93,10 +104,10 @@ const services = [
 ];
 
 const body = {
- '/': () => `<section class="hero" aria-labelledby="hero-title"><div class="hero-art" role="img" aria-label="Abstract network of secure connections"><div class="hero-grid"></div><div class="orbit orbit-a"></div><div class="orbit orbit-b"></div><span class="signal signal-a"></span><span class="signal signal-b"></span><span class="signal signal-c"></span><div class="hero-copy"><p class="eyebrow"><span class="pulse"></span> CYBERSECURITY & PENETRATION TESTING</p><h1 id="hero-title">The edge belongs to those who <span>see clearly.</span></h1><p class="lead">Defense-first penetration testing, managed detection, and incident response—find the gaps before attackers do.</p><div class="hero-actions"><a class="btn" href="/services">Explore our services <span aria-hidden="true">↗</span></a><a class="text-link" href="/about">Meet the team <span aria-hidden="true">→</span></a></div></div><div class="hero-stamp" aria-hidden="true"><span>H</span><small>DEFENSE<br>IN DEPTH</small></div></div></section>
+ '/': (extra = '') => `<section class="hero" aria-labelledby="hero-title"><div class="hero-art" role="img" aria-label="Abstract network of secure connections"><div class="hero-grid"></div><div class="orbit orbit-a"></div><div class="orbit orbit-b"></div><span class="signal signal-a"></span><span class="signal signal-b"></span><span class="signal signal-c"></span><div class="hero-copy"><p class="eyebrow"><span class="pulse"></span> CYBERSECURITY & PENETRATION TESTING</p><h1 id="hero-title">The edge belongs to those who <span>see clearly.</span></h1><p class="lead">Defense-first penetration testing, managed detection, and incident response—find the gaps before attackers do.</p><div class="hero-actions"><a class="btn" href="/services">Explore our services <span aria-hidden="true">↗</span></a><a class="text-link" href="/about">Meet the team <span aria-hidden="true">→</span></a></div></div><div class="hero-stamp" aria-hidden="true"><span>H</span><small>DEFENSE<br>IN DEPTH</small></div></div></section>
 <section class="intro wrap"><p class="eyebrow">BUILT FOR THE REAL WORLD</p><h2>Clarity under pressure.<br><span>Confidence by design.</span></h2><p class="lead">Hacksitone helps organizations find weaknesses before attackers do, detect threats as they happen, and recover quickly when something goes wrong.</p></section>
 <section class="services-section wrap"><div class="section-head"><div><p class="eyebrow">CAPABILITIES</p><h2>Security that moves<br>with your business.</h2></div><a class="text-link" href="/services">All services <span aria-hidden="true">↗</span></a></div><div class="service-grid">${services.slice(0, 4).map(([t, d], i) => `<article class="service-card"><span class="card-index">0${i + 1}</span><span class="card-mark" aria-hidden="true">${['⌁', '◉', '⌘', '↗'][i]}</span><h3>${t}</h3><p>${d}</p><a href="/services" aria-label="Learn more about ${t}">Learn more <span aria-hidden="true">→</span></a></article>`).join('')}</div></section>
-<section class="closing wrap"><p class="eyebrow">READY WHEN YOU ARE</p><h2>Make your next move<br>your strongest one.</h2><a class="btn" href="/contact">Start a conversation <span aria-hidden="true">↗</span></a></section>`,
+${extra}<section class="closing wrap"><p class="eyebrow">READY WHEN YOU ARE</p><h2>Make your next move<br>your strongest one.</h2><a class="btn" href="/contact">Start a conversation <span aria-hidden="true">↗</span></a></section>`,
   '/about': () => `<section class="wrap"><h1>About Hacksitone</h1>
 <p class="lead">We are a security team that treats defense as an engineering discipline: measurable, repeatable and honest about risk.</p>
 <h2>How we work</h2><dl class="rules">
@@ -104,8 +115,8 @@ const body = {
 <div><dt>Plain reporting</dt><dd>Reports are written for engineers and executives alike, ranked by real business impact.</dd></div>
 <div><dt>Continuous innovation</dt><dd>We build our own detection tooling so our clients are protected by current techniques.</dd></div>
 <div><dt>Confidentiality</dt><dd>Client data is encrypted, access-controlled and deleted when an engagement ends.</dd></div></dl>
-<h2>Founding team</h2><p>Hacksitone is led by six co-founders who share responsibility for technology, operations, growth and finance.</p>
-<div class="team-grid">${TEAM.map(([n, r], i) => `<article class="team-card"><div class="team-photo team-photo-${i + 1}" role="img" aria-label="Photo placeholder for ${esc(n)}"><span class="team-photo-mark" aria-hidden="true">${esc(n.split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase())}</span><span class="team-photo-note">PHOTO COMING SOON</span></div><div class="team-info"><h3>${esc(n)}</h3><p>${esc(r)}</p><div class="team-social-placeholder" aria-label="Social links to be added later"><span>in</span><span>𝕏</span></div></div></article>`).join('')}</div></section>`,
+<h2>Founding team</h2><p>Hacksitone is led by four co-founders who share responsibility for strategy, technology, information systems and operations.</p>
+<div class="team-grid">${TEAM.map((m, i) => { const [n, r] = m, [li, xx] = teamLinks(m); return `<article class="team-card"><div class="team-photo team-photo-${i + 1}" role="img" aria-label="Photo placeholder for ${esc(n)}"><span class="team-photo-mark" aria-hidden="true">${esc(n.split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase())}</span><span class="team-photo-note">PHOTO COMING SOON</span></div><div class="team-info"><h3>${esc(n)}</h3><p>${esc(r)}</p>${li || xx ? `<div class="team-social">${li ? `<a class="ln" href="${esc(li)}" target="_blank" rel="noopener noreferrer me" aria-label="${esc(n)} on LinkedIn">in</a>` : ''}${xx ? `<a class="xx" href="${esc(xx)}" target="_blank" rel="noopener noreferrer me" aria-label="${esc(n)} on X">𝕏</a>` : ''}</div>` : ''}</div></article>`; }).join('')}</div></section>`,
   '/services': () => `<section class="wrap"><h1>Cybersecurity services</h1><p class="lead">End-to-end protection, from the first assessment to round-the-clock response.</p>
 <dl class="rules">${services.map(([t, d]) => `<div><dt>${t}</dt><dd>${d}</dd></div>`).join('')}</dl>
 <p><a class="btn" href="/contact">Request a quote</a></p></section>`,
@@ -185,4 +196,15 @@ ${consentBox()}${antiBot()}<button class="btn" type="submit">Send message</butto
 ${CO.email || CO.phone || CO.address ? `<p class="alt">${CO.email ? `Email: <a href="mailto:${esc(CO.email)}">${esc(CO.email)}</a><br>` : ''}${CO.phone ? `Phone: ${esc(CO.phone)}<br>` : ''}${CO.address ? esc(CO.address) : ''}</p>` : ''}</section>`;
 }
 
-module.exports = { layout, body, formPage, contactBody, antiBot, consentBox, PAGES, SITE, CO, TS_SITE, ASSET_V, esc };
+
+// ---------- sponsored-event posts ----------
+const fmtDate = (d) => { const x = d ? new Date(d + 'T00:00:00Z') : null; return x && !isNaN(x) ? x.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) : ''; };
+const eventCover = (p) => Number(p.has_image) === 1
+  ? `<img class="event-cover" src="/events/${encodeURIComponent(p.slug)}/cover.jpg?v=${Number(p.updated)}" alt="${esc(p.title)}" loading="lazy">`
+  : '<div class="event-cover event-cover-empty" aria-hidden="true"><span>SPONSORED</span></div>';
+const eventCard = (p) => `<article class="event-card"><a href="/events/${encodeURIComponent(p.slug)}" tabindex="-1" aria-hidden="true">${eventCover(p)}</a><div class="event-body">${p.event_date ? `<p class="event-meta">${esc(fmtDate(p.event_date))}</p>` : ''}<h3><a href="/events/${encodeURIComponent(p.slug)}">${esc(p.title)}</a></h3><p>${esc(p.summary)}</p><a class="text-link" href="/events/${encodeURIComponent(p.slug)}">Read more <span aria-hidden="true">→</span></a></div></article>`;
+const eventsPage = (posts) => `<section class="wrap"><p class="eyebrow">COMMUNITY</p><h1>Sponsored events</h1><p class="lead">Events, hackathons and communities Hacksitone has recently supported.</p>${posts.length ? `<div class="event-grid">${posts.map(eventCard).join('')}</div>` : '<p><em>No events posted yet. Please check back soon.</em></p>'}</section>`;
+const homeEvents = (posts) => posts.length ? `<section class="events-section wrap"><div class="section-head"><div><p class="eyebrow">COMMUNITY</p><h2>Recently sponsored<br>events.</h2></div><a class="text-link" href="/events">All events <span aria-hidden="true">↗</span></a></div><div class="event-grid">${posts.map(eventCard).join('')}</div></section>` : '';
+const eventDetail = (p) => `<article class="wrap event-detail"><p class="eyebrow">SPONSORED EVENT${p.status !== 'published' ? ' · DRAFT (only you can see this)' : ''}</p><h1>${esc(p.title)}</h1>${p.event_date ? `<p class="event-meta">${esc(fmtDate(p.event_date))}</p>` : ''}${eventCover(p)}<p class="lead">${esc(p.summary)}</p>${p.body ? `<div class="pre">${esc(p.body)}</div>` : ''}<p>${p.link ? `<a class="btn" href="${esc(p.link)}" target="_blank" rel="noopener noreferrer nofollow">View the original post <span aria-hidden="true">↗</span></a> ` : ''}<a class="btn ghost" href="/events">All events</a></p></article>`;
+
+module.exports = { layout, body, formPage, contactBody, eventsPage, eventDetail, homeEvents, fmtDate, antiBot, consentBox, PAGES, SITE, CO, TS_SITE, ASSET_V, esc };
