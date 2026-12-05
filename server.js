@@ -5,7 +5,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const zlib = require('node:zlib');
 const { createClient } = require('@libsql/client');
-const { layout, body, formPage, contactBody, antiBot, consentBox, PAGES, SITE, CO, TS_SITE, esc } = require('./views');
+const { layout, body, formPage, contactBody, eventsPage, eventDetail, homeEvents, fmtDate, antiBot, consentBox, PAGES, SITE, CO, TS_SITE, esc } = require('./views');
 const { fetchCyberNews, warmNews } = require('./news');
 const auth = require('./auth');
 
@@ -82,6 +82,9 @@ async function initDb() {
     `CREATE TABLE IF NOT EXISTS contacts(
       id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, email TEXT NOT NULL, phone TEXT, company TEXT,
       service TEXT, message TEXT NOT NULL, created INTEGER NOT NULL)`,
+    `CREATE TABLE IF NOT EXISTS posts(
+      id INTEGER PRIMARY KEY AUTOINCREMENT, slug TEXT NOT NULL UNIQUE, title TEXT NOT NULL, event_date TEXT, summary TEXT NOT NULL,
+      body TEXT, link TEXT, image TEXT, status TEXT NOT NULL DEFAULT 'published', created INTEGER NOT NULL, updated INTEGER NOT NULL)`,
     `CREATE TABLE IF NOT EXISTS sessions(
       id TEXT PRIMARY KEY, uid INTEGER NOT NULL, name TEXT NOT NULL, admin INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL, exp INTEGER NOT NULL)`,
     `CREATE INDEX IF NOT EXISTS idx_sessions_exp ON sessions(exp)`,
@@ -213,11 +216,11 @@ function secHeaders(res) {
 }
 
 // ======================= form parsing & validation =======================
-function readForm(req) {
+function readForm(req, limit = 65536) {
   return new Promise((resolve, reject) => {
     if (!/^application\/x-www-form-urlencoded/i.test(req.headers['content-type'] || '')) return reject(Object.assign(new Error('type'), { code: 415 }));
     let size = 0; const chunks = [];
-    req.on('data', (c) => { size += c.length; if (size > 65536) { reject(Object.assign(new Error('big'), { code: 413 })); req.destroy(); } else chunks.push(c); });
+    req.on('data', (c) => { size += c.length; if (size > limit) { reject(Object.assign(new Error('big'), { code: 413 })); req.destroy(); } else chunks.push(c); });
     req.on('end', () => { const o = {}; for (const [k, v] of new URLSearchParams(Buffer.concat(chunks).toString('utf8'))) if (!(k in o)) o[k] = v; resolve(o); });
     req.on('error', reject);
   });
@@ -370,7 +373,7 @@ async function submitApplication(req, res, { f, s, ip }) {
 }
 
 // ======================= admin =======================
-const adminLinks = '<a href="/admin/applications">Applications</a> · <a href="/admin/contacts">Messages</a> · <a href="/admin/audit">Audit log</a>';
+const adminLinks = '<a href="/admin/applications">Applications</a> · <a href="/admin/posts">Events</a> · <a href="/admin/contacts">Messages</a> · <a href="/admin/audit">Audit log</a>';
 const jobCard = (job, csrf) => `<div class="job-card"><h2>${esc(job.title)} <span class="tag">${esc(job.status)}</span></h2><p>${esc(job.description.substring(0, 80))}...</p><div><a class="btn sm" href="/admin/jobs/edit/${encodeURIComponent(job.slug)}">Edit</a> <form method="post" action="/admin/jobs/delete" data-confirm="Delete this job?" class="inline-form"><input type="hidden" name="_csrf" value="${esc(csrf)}"><input type="hidden" name="slug" value="${esc(job.slug)}"><button class="btn sm ghost" type="submit">Delete</button></form></div></div>`;
 const adminPage = (s, csrf, title, inner) => layout({ path: '/admin', user: s.name, csrf, noindex: true, title: `${title} | Hacksitone`, desc: 'Admin area.', body: `<section class="wrap">${inner}</section>` });
 async function adminHome(res, s, csrf, error, code = 200) {
@@ -411,6 +414,73 @@ async function adminRowDelete(table, back, req, res, { f, s, ip }) {
 }
 const delForm = (action, id, csrf) => `<form method="post" action="${action}" data-confirm="Delete this record permanently?" class="inline-form"><input type="hidden" name="_csrf" value="${esc(csrf)}"><input type="hidden" name="id" value="${Number(id)}"><button class="btn sm ghost" type="submit">Delete</button></form>`;
 
+// ======================= sponsored-event posts =======================
+const POST_COLS = "id, slug, title, event_date, summary, body, link, status, created, updated, (image IS NOT NULL AND image <> '') AS has_image";
+const qPostsPublic = (limit = 50) => many(`SELECT ${POST_COLS} FROM posts WHERE status = 'published' ORDER BY COALESCE(event_date, '') DESC, created DESC LIMIT ?`, [limit]);
+const qPostsAll = () => many(`SELECT ${POST_COLS} FROM posts ORDER BY created DESC`);
+const qPostGet = (slug) => one(`SELECT ${POST_COLS} FROM posts WHERE slug = ?`, [slug]);
+const coverCache = new Map(); // small in-memory cache so repeated image requests do not re-read the database
+const slugify = (t) => String(t).toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 70);
+
+// The browser sends a resized JPEG as a data URL. Verify it really is a JPEG and keep it small.
+function parseImage(data) {
+  if (!data) return { value: null };
+  const m = /^data:image\/jpeg;base64,([A-Za-z0-9+/]+={0,2})$/.exec(data);
+  if (!m) return { error: 'The cover image must be a JPEG (the page converts it automatically). Please choose the image again.' };
+  const buf = Buffer.from(m[1], 'base64');
+  if (buf.length > 400000) return { error: 'The cover image is too large. Choose a smaller picture.' };
+  if (!(buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff)) return { error: 'That file is not a valid image.' };
+  return { value: m[1] };
+}
+function parsePostForm(f) {
+  const title = String(f.title || '').trim().slice(0, 160), summary = String(f.summary || '').trim().slice(0, 300), text = String(f.body || '').trim().slice(0, 10000);
+  const link = String(f.link || '').trim().slice(0, 500), eventDate = String(f.event_date || '').trim(), status = f.status === 'draft' ? 'draft' : 'published';
+  const img = parseImage(String(f.image_data || ''));
+  let error = '';
+  if (!title || !summary) error = 'A title and a short summary are required.';
+  else if (link && !/^https:\/\/[^\s]+$/i.test(link)) error = 'The link must start with https://';
+  else if (eventDate && (!/^\d{4}-\d{2}-\d{2}$/.test(eventDate) || isNaN(Date.parse(eventDate)))) error = 'Enter a valid event date.';
+  else if (img.error) error = img.error;
+  return { title, summary, text, link, eventDate, status, image: img.value, error };
+}
+const postRow = (e, csrf) => `<div class="job-card"><h2>${esc(e.title)} <span class="tag">${esc(e.status)}</span></h2><p>${esc(fmtDate(e.event_date) || 'No date')} · ${Number(e.has_image) === 1 ? 'has cover image' : 'no image'}</p><div><a class="btn sm" href="/events/${encodeURIComponent(e.slug)}">View</a> <a class="btn sm" href="/admin/posts/edit/${encodeURIComponent(e.slug)}">Edit</a> <form method="post" action="/admin/posts/delete" data-confirm="Delete this event post?" class="inline-form"><input type="hidden" name="_csrf" value="${esc(csrf)}"><input type="hidden" name="slug" value="${esc(e.slug)}"><button class="btn sm ghost" type="submit">Delete</button></form></div></div>`;
+const imageField = '<label>Cover image (optional) <input type="file" accept="image/*" data-image-field="image_data"><span class="image-note"></span></label><input type="hidden" id="image_data" name="image_data" value="">';
+const postFields = (e = {}) => `<label>Title <input type="text" name="title" maxlength="160" value="${esc(e.title || '')}" required></label><label>Event date <input type="date" name="event_date" value="${esc(e.event_date || '')}"></label><label>Short summary (shown on cards, up to 300 characters) <textarea name="summary" rows="2" maxlength="300" required>${esc(e.summary || '')}</textarea></label><label>Full post (optional) <textarea name="body" rows="8" maxlength="10000">${esc(e.body || '')}</textarea></label><label>Link to the original post, e.g. your LinkedIn or X post (optional) <input type="url" name="link" maxlength="500" placeholder="https://" value="${esc(e.link || '')}"></label>${imageField}<label>Status <select name="status"><option value="published"${e.status !== 'draft' ? ' selected' : ''}>Published (visible to everyone)</option><option value="draft"${e.status === 'draft' ? ' selected' : ''}>Draft (only you)</option></select></label>`;
+async function adminPosts(res, s, csrf, error, code = 200) {
+  const posts = await qPostsAll();
+  send(res, code, adminPage(s, csrf, 'Sponsored events', `<h1>Sponsored events</h1><p><a class="btn ghost sm" href="/admin">Back to Admin</a></p>${error ? `<p class="msg err" role="alert">${esc(error)}</p>` : ''}<div class="jobs-list">${posts.map((e) => postRow(e, csrf)).join('') || '<p><em>No event posts yet.</em></p>'}</div><form method="post" action="/admin/posts/create"><input type="hidden" name="_csrf" value="${esc(csrf)}"><h2 class="h-sm">New event post</h2>${postFields()}<button class="btn" type="submit">Save post</button></form>`));
+}
+async function adminPostCreate(req, res, { f, s, ip }) {
+  if (!needAdmin(res, s)) return;
+  const csrf = csrfFor(req, res), p = parsePostForm(f);
+  if (p.error) return adminPosts(res, s, csrf, p.error, 400);
+  let slug = slugify(p.title) || 'event', now = Date.now();
+  for (let i = 0; i < 4; i++) {
+    try {
+      await run('INSERT INTO posts(slug,title,event_date,summary,body,link,image,status,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?)', [slug, p.title, p.eventDate || null, p.summary, p.text, p.link || null, p.image, p.status, now, now]);
+      audit('post_created', s.name, slug, ip); return redirect(res, '/admin/posts');
+    } catch { slug = (slugify(p.title) || 'event').slice(0, 64) + '-' + rnd(2); } // slug already taken
+  }
+  return adminPosts(res, s, csrf, 'Could not save the post. Try a different title.', 400);
+}
+async function adminPostUpdate(req, res, { f, s, ip }) {
+  if (!needAdmin(res, s)) return;
+  const slug = String(f.originalSlug || '').trim().toLowerCase();
+  if (!(await qPostGet(slug))) return send(res, 404, 'Post not found.', TEXT);
+  const p = parsePostForm(f); if (p.error) return send(res, 400, p.error + ' Go back and fix it.', TEXT);
+  const common = [p.title, p.eventDate || null, p.summary, p.text, p.link || null, p.status];
+  if (p.image) await run('UPDATE posts SET title=?, event_date=?, summary=?, body=?, link=?, status=?, image=?, updated=? WHERE slug=?', [...common, p.image, Date.now(), slug]);
+  else if (f.remove_image === '1') await run('UPDATE posts SET title=?, event_date=?, summary=?, body=?, link=?, status=?, image=NULL, updated=? WHERE slug=?', [...common, Date.now(), slug]);
+  else await run('UPDATE posts SET title=?, event_date=?, summary=?, body=?, link=?, status=?, updated=? WHERE slug=?', [...common, Date.now(), slug]);
+  audit('post_updated', s.name, slug, ip); redirect(res, '/admin/posts');
+}
+async function adminPostDelete(req, res, { f, s, ip }) {
+  if (!needAdmin(res, s)) return;
+  const slug = String(f.slug || '').trim().toLowerCase();
+  if (slug) { await run('DELETE FROM posts WHERE slug = ?', [slug]); audit('post_deleted', s.name, slug, ip); }
+  redirect(res, '/admin/posts');
+}
+
 // ======================= static files (whitelisted directory, compressed + cached in memory, ETag) =======================
 const staticCache = new Map();
 async function serveStatic(req, res, pathname, search) {
@@ -437,6 +507,7 @@ async function serveStatic(req, res, pathname, search) {
 // ======================= GET pages =======================
 async function sitemapXml() {
   const urls = Object.entries(PAGES).filter(([, p]) => !p.noindex).map(([p, m]) => [p, m.pri]);
+  for (const e of await qPostsPublic(200)) urls.push(['/events/' + encodeURIComponent(e.slug), '0.5']);
   for (const j of (await qJobGetAll()).filter((x) => x.status === 'active')) urls.push(['/job/' + encodeURIComponent(j.slug), '0.5']);
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map(([p, pri]) => `  <url><loc>${esc(SITE + (p === '/' ? '/' : p))}</loc><lastmod>${BOOT_DAY}</lastmod><priority>${pri}</priority></url>`).join('\n')}\n</urlset>\n`;
 }
@@ -447,6 +518,27 @@ async function handleGet(req, res, u) {
   if (pathname === '/robots.txt') return send(res, 200, `User-agent: *\nAllow: /\n\nSitemap: ${SITE}/sitemap.xml\n`, TEXT, 'public, max-age=3600');
   if (pathname === '/sitemap.xml') return send(res, 200, await sitemapXml(), MIME['.xml'], 'public, max-age=3600');
   if (pathname === '/.well-known/security.txt') return send(res, 200, securityTxt(), TEXT, 'public, max-age=3600');
+
+  if (pathname === '/') {
+    const c = await pageCtx(req, res, false);
+    return send(res, 200, layout({ path: '/', body: body['/'](homeEvents(await qPostsPublic(3))), user: c.user, csrf: c.csrf }));
+  }
+  if (pathname === '/events') {
+    const c = await pageCtx(req, res, false);
+    return send(res, 200, layout({ path: '/events', user: c.user, csrf: c.csrf, body: eventsPage(await qPostsPublic(60)) }));
+  }
+  const ev = pathname.match(/^\/events\/([a-z0-9-]{1,80})(\/cover\.jpg)?$/);
+  if (ev) {
+    const row = await qPostGet(ev[1]), c = await pageCtx(req, res, false);
+    if (!row || (row.status !== 'published' && !(c.s && c.s.isAdmin))) return notFound(res);
+    if (ev[2]) { // cover image
+      if (Number(row.has_image) !== 1) return notFound(res);
+      const key = row.slug + ':' + row.updated; let buf = coverCache.get(key);
+      if (!buf) { const r = await one('SELECT image FROM posts WHERE slug = ?', [row.slug]); buf = Buffer.from(r.image, 'base64'); coverCache.set(key, buf); if (coverCache.size > 30) coverCache.delete(coverCache.keys().next().value); }
+      return send(res, 200, buf, 'image/jpeg', row.status === 'published' && /[?&]v=/.test(u.search) ? 'public, max-age=31536000, immutable' : 'private, no-cache');
+    }
+    return send(res, 200, layout({ path: '/events/' + row.slug, user: c.user, csrf: c.csrf, noindex: row.status !== 'published', title: `${row.title} | Hacksitone`, desc: row.summary, body: eventDetail(row) }));
+  }
 
   if (Object.hasOwn(body, pathname)) { const c = await pageCtx(req, res, false); return send(res, 200, layout({ path: pathname, body: body[pathname](), user: c.user, csrf: c.csrf })); }
 
@@ -510,6 +602,12 @@ async function handleGet(req, res, u) {
       const rows = await many('SELECT * FROM audit ORDER BY id DESC LIMIT 200');
       return send(res, 200, adminPage(s, csrf, 'Audit log', `<h1>Audit log</h1><p><a class="btn ghost sm" href="/admin">Back to Admin</a></p><dl class="rules">${rows.map((r) => `<div><dt>${esc(r.action)}</dt><dd>${new Date(Number(r.ts)).toISOString()} · ${esc(r.actor || '')} · ${esc(r.ip || '')} ${esc(r.detail || '')}</dd></div>`).join('')}</dl>`));
     }
+    if (pathname === '/admin/posts') return adminPosts(res, s, csrf);
+    const pm = pathname.match(/^\/admin\/posts\/edit\/([a-z0-9-]+)$/);
+    if (pm) {
+      const e = await qPostGet(pm[1]); if (!e) return notFound(res);
+      return send(res, 200, adminPage(s, csrf, 'Edit event post', `<h1>Edit event post</h1><form method="post" action="/admin/posts/update"><input type="hidden" name="_csrf" value="${esc(csrf)}"><input type="hidden" name="originalSlug" value="${esc(e.slug)}">${postFields(e)}${Number(e.has_image) === 1 ? `<p>Current cover image:</p><img class="thumb" src="/events/${encodeURIComponent(e.slug)}/cover.jpg?v=${Number(e.updated)}" alt=""><label class="check"><input type="checkbox" name="remove_image" value="1"><span>Remove the current image (ignored if you choose a new one above)</span></label>` : ''}<button class="btn" type="submit">Save changes</button> <a class="btn ghost" href="/admin/posts">Cancel</a></form>`));
+    }
     const m = pathname.match(/^\/admin\/jobs\/edit\/([^/]+)$/);
     if (m) {
       let slug; try { slug = decodeURIComponent(m[1]).toLowerCase(); } catch { return notFound(res); }
@@ -522,9 +620,11 @@ async function handleGet(req, res, u) {
 }
 
 // ======================= router =======================
+const BIG_FORMS = new Set(['/admin/posts/create', '/admin/posts/update']); // carry a resized cover photo
 const POST = {
   '/login': login, '/register': register, '/logout': logout, '/admin/login': adminLogin, '/account/delete': accountDelete,
   '/contact': contactSubmit, '/application': submitApplication,
+  '/admin/posts/create': adminPostCreate, '/admin/posts/update': adminPostUpdate, '/admin/posts/delete': adminPostDelete,
   '/admin/jobs/create': adminJobCreate, '/admin/jobs/update': adminJobUpdate, '/admin/jobs/delete': adminJobDelete,
   '/admin/applications/delete': (...a) => adminRowDelete('applications', '/admin/applications', ...a),
   '/admin/contacts/delete': (...a) => adminRowDelete('contacts', '/admin/contacts', ...a),
@@ -549,9 +649,11 @@ const server = http.createServer(async (req, res) => {
       if (!Object.hasOwn(POST, pathname)) return send(res, 405, 'Method not allowed', TEXT);
       if (!sameOrigin(req)) return send(res, 403, 'Forbidden', TEXT);
       if ((pathname === '/login' || pathname === '/admin/login') && over('lf:' + ip, 10)) return send(res, 429, 'Too many failed attempts. Try again in 15 minutes.', TEXT);
-      const f = await readForm(req);
+      let s = null;
+      if (BIG_FORMS.has(pathname)) { s = await getSession(req); if (!s || !s.isAdmin) return redirect(res, '/admin/login'); } // never buffer a large body for anonymous callers
+      const f = await readForm(req, BIG_FORMS.has(pathname) ? 1600000 : 65536);
       if (!csrfOk(req, f._csrf)) return send(res, 403, 'Invalid or expired form. Go back, reload the page and try again.', TEXT);
-      return await POST[pathname](req, res, { f, s: await getSession(req), ip });
+      return await POST[pathname](req, res, { f, s: s || (await getSession(req)), ip });
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Method not allowed', TEXT);
     return await handleGet(req, res, u);
