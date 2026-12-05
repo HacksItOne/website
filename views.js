@@ -17,13 +17,11 @@ const CO = {
 const TS_SITE = env('TURNSTILE_SITE_KEY') && env('TURNSTILE_SECRET') ? env('TURNSTILE_SITE_KEY') : '';
 const UPDATED = '2 December 2026';
 
-// [name, role, LinkedIn profile URL, X (Twitter) profile URL]
-// Paste the full https:// link between the quotes. An empty '' hides that icon. Example: 'https://www.linkedin.com/in/your-name'
 const TEAM = [
-  ['Vibhu Yadav', 'Founder and CEO', '', ''],
-  ['Chirag Solanki', 'Co-founder and CTO', '', ''],
-  ['Tanmay Jha', 'Co-founder and CIO', '', ''],
-  ['Harshit Goswami', 'Co-founder and COO', '', ''],
+  ['Vibhu Yadav', 'Founder and CEO', 'https://www.linkedin.com/in/vibhu-‎yadav-77b51b29a ', 'https://x.com/VibhuYadav60593'],
+  ['Chirag Solanki', 'Co-founder and CTO', 'https://www.linkedin.com/in/chirag-solanki-sec/', 'https://x.com/chirag11sept'],
+  ['Tanmay Jha', 'Co-founder and CIO', 'https://www.linkedin.com/in/tanmay-jha-761062286/', 'x.com/tanmay1130'],
+  ['Harshit Goswami', 'Co-founder and COO', 'https://www.linkedin.com/in/harshit-goswami-2hg', 'https://x.com/goswami_ha49882'],
 ];
 // Only real https links on the expected domains are rendered (a typo can never create a broken or unsafe link).
 const socialUrl = (u, hosts) => { try { const x = new URL(String(u || '')); return x.protocol === 'https:' && hosts.some((h) => x.hostname === h || x.hostname.endsWith('.' + h)) ? x.href : ''; } catch { return ''; } };
