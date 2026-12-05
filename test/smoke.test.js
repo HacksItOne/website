@@ -119,3 +119,50 @@ test('password hashing upgrades and verifies', async () => {
   assert.ok(await auth.verifyPw('Some!Passw0rd#1', h)); assert.ok(!(await auth.verifyPw('nope', h)));
   assert.ok(!(await auth.verifyPw('x', 's2$1$8$99$00$00'))); // hostile parameters rejected
 });
+
+const TINY_JPEG = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCABaAKADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDzuiiivtj5AKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigD/9k=';
+const totp = (secret, step) => { const crypto = require('node:crypto'); const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'; let bits = ''; for (const ch of secret) bits += B32.indexOf(ch).toString(2).padStart(5, '0'); const key = Buffer.from(bits.match(/.{8}/g).map((b) => parseInt(b, 2))); const b = Buffer.alloc(8); b.writeBigUInt64BE(BigInt(step)); const h = crypto.createHmac('sha1', key).update(b).digest(), o = h[19] & 15; return String((((h[o] & 0x7f) << 24) | (h[o + 1] << 16) | (h[o + 2] << 8) | h[o + 3]) % 1e6).padStart(6, '0'); };
+
+test('About page shows only the four founders and hides empty social icons', async () => {
+  const t = await (await fetch(BASE + '/about')).text();
+  assert.strictEqual((t.match(/class="team-card"/g) || []).length, 4);
+  assert.doesNotMatch(t, /Prem Singh|Dushyant Nagal/);
+});
+test('sponsored events: admin publishes a post with a cover image, everyone can see it', async () => {
+  // anonymous callers cannot reach the post endpoints (and a big body is never buffered for them)
+  const anon = await fetch(BASE + '/admin/posts/create', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'title=x' });
+  assert.strictEqual(anon.status, 303);
+  assert.strictEqual((await fetch(BASE + '/events')).status, 200);
+  assert.match(await (await fetch(BASE + '/events')).text(), /No events posted yet/);
+
+  const c = jar();
+  // each TOTP step can be used once; wait for the next 30 s window if the previous test used this one
+  let step = Math.floor(Date.now() / 30000) + 1;
+  const ok = await c.post('/admin/login', { email: ADMIN.email, password: ADMIN.password, code: totp(TOTP, step) }); assert.strictEqual(ok.status, 303);
+  assert.strictEqual((await c.req('/admin/posts')).status, 200);
+
+  const bad = await c.post('/admin/posts/create', { title: 'Bad image', summary: 'x', image_data: 'data:image/jpeg;base64,AAAA', status: 'published' }, '/admin/posts'); assert.strictEqual(bad.status, 400);
+  const evil = await c.post('/admin/posts/create', { title: 'Evil link', summary: 'x', link: 'javascript:alert(1)', status: 'published' }, '/admin/posts'); assert.strictEqual(evil.status, 400);
+
+  const made = await c.post('/admin/posts/create', { title: 'HackIndia 2026 <b>Sponsor</b>', event_date: '2026-11-20', summary: 'We sponsored HackIndia 2026.', body: 'Line one\nLine two', link: 'https://www.linkedin.com/posts/example', image_data: TINY_JPEG, status: 'published' }, '/admin/posts');
+  assert.strictEqual(made.status, 303);
+  const draft = await c.post('/admin/posts/create', { title: 'Secret draft', summary: 'not public', status: 'draft' }, '/admin/posts'); assert.strictEqual(draft.status, 303);
+
+  const list = await (await fetch(BASE + '/events')).text();
+  assert.match(list, /HackIndia 2026 &lt;b&gt;Sponsor&lt;\/b&gt;/); // escaped, never raw HTML
+  assert.doesNotMatch(list, /Secret draft/);
+  assert.match(await (await fetch(BASE + '/')).text(), /Recently sponsored/);
+  const slug = /href="\/events\/([a-z0-9-]+)"/.exec(list)[1];
+  const page = await fetch(BASE + '/events/' + slug); assert.strictEqual(page.status, 200);
+  assert.match(await page.text(), /View the original post/);
+  const img = await fetch(BASE + '/events/' + slug + '/cover.jpg'); assert.strictEqual(img.status, 200); assert.strictEqual(img.headers.get('content-type'), 'image/jpeg');
+  assert.strictEqual((await img.arrayBuffer()).byteLength > 100, true);
+  assert.strictEqual((await fetch(BASE + '/events/secret-draft')).status, 404); // drafts are private
+  assert.strictEqual((await c.req('/events/secret-draft')).status, 200);        // ...but visible to the admin
+  assert.match(await (await fetch(BASE + '/sitemap.xml')).text(), new RegExp('/events/' + slug));
+  assert.doesNotMatch(await (await fetch(BASE + '/sitemap.xml')).text(), /secret-draft/);
+
+  assert.strictEqual((await c.post('/admin/posts/delete', { slug }, '/admin/posts')).status, 303);
+  assert.strictEqual((await fetch(BASE + '/events/' + slug)).status, 404);
+  await c.post('/logout', {}, '/admin');
+});
